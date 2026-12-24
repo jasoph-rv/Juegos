@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La subasta</title>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;background:#12355b;color:#fff;padding:20px;max-width:440px;margin:auto;text-align:center}
+input,button,.juego{box-sizing:border-box;width:100%;font-size:1.15rem;padding:14px;margin:6px 0;border-radius:12px;border:0}
+button,.juego{display:block;background:#ffc83d;color:#12355b;font-weight:700;text-decoration:none}
+li{list-style:none;background:#fff2;border-radius:8px;padding:8px;margin:4px 0}
+ul{padding:0}#codigo{font-size:3rem;letter-spacing:.2em;margin:8px}
+</style>
+<h1>La subasta</h1>
+<div id="inicio">
+  <input id="nombre" placeholder="Tu nombre" maxlength="15">
+  <button id="crear">Crear sala</button>
+  <input id="entrada" placeholder="Código de sala" maxlength="4" autocapitalize="characters">
+  <button id="unirse">Unirme a la sala</button>
+</div>
+<div id="sala" hidden>
+  <p>Sala <b id="codigo"></b></p>
+  <h2 id="titulo"></h2><p id="texto"></p><h2 id="reloj"></h2><div id="botones"></div><ul id="lista"></ul>
+  <button id="copiar">Copiar link de invitación</button>
+</div>
+<p id="aviso" role="status"></p>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const PREFIJO = "jasoph-juegos-";
+const aviso = t => $("aviso").textContent = t;
+$("entrada").value = new URLSearchParams(location.search).get("sala") || "";
+let enviar, limite = 0;
+
+// Cada celular solo dibuja lo que le manda quien creó la sala
+function mostrar(codigo, v) {
+  $("inicio").hidden = true; $("sala").hidden = false; aviso("");
+  $("codigo").textContent = codigo;
+  $("titulo").textContent = v.titulo; $("texto").textContent = v.texto;
+  $("botones").textContent = $("lista").textContent = "";
+  for (const [texto, accion] of v.botones) {
+    const b = document.createElement("button"); b.textContent = texto;
+    b.onclick = () => enviar(accion); $("botones").appendChild(b);
+  }
+  for (const texto of v.lista) {
+    const li = document.createElement("li"); li.textContent = texto; $("lista").appendChild(li);
+  }
+  limite = v.resta ? Date.now() + v.resta : 0; reloj();
+}
+function reloj() {
+  $("reloj").textContent = limite ? Math.max(0, Math.ceil((limite - Date.now()) / 1000)) + " s" : "";
+}
+setInterval(reloj, 250);
+function datos() {
+  const nombre = $("nombre").value.trim();
+  if (!nombre) { aviso("Escribe tu nombre primero."); return null; }
+  if (!window.Peer) { aviso("No cargó la conexión. Revisa tu internet y recarga."); return null; }
+  return nombre;
+}
+function ocupado(si) { $("crear").disabled = $("unirse").disabled = si; }
+
+$("crear").onclick = () => {
+  const yo = datos(); if (!yo) return;
+  ocupado(true); aviso("Creando sala...");
+  const letras = "ABCDEFGHJKMNPQRSTUVWXYZ";
+  const codigo = Array.from({length: 4}, () => letras[Math.random() * letras.length | 0]).join("");
+  const peer = new Peer(PREFIJO + codigo);
+  const CAT = ["Cocina","Animales","Frutas","Países","Comidas peruanas","Películas","Colores","Deportes","Profesiones","Cosas del baño","Marcas","Cantantes","Cosas redondas","Postres","Ciudades","Instrumentos musicales","Partes del cuerpo","Cosas del colegio","Animales del mar","Ropa","Transportes","Cosas que hacen ruido","Juguetes","Verduras"];
+  const RONDAS = 2, SEG = 45;
+  const otros = new Map(), previas = new Set();
+  let nuevoId = 1, bolsa = [], tiempo;
+  const j = { fase: "espera", parejas: [], turno: 0, cat: "", apuesta: 0, van: 0, fin: 0, msg: "" };
+  const gente = () => [{ id: 0, nombre: yo }, ...otros.values()];
+  const nombre = id => gente().find(p => p.id === id)?.nombre || "(salió)";
+  const de = p => p.ids.map(nombre).join(" y ");
+  const clave = (x, y) => Math.min(x, y) + "-" + Math.max(x, y);
+
+  function barajar() {
+    let grupos;
+    for (let intento = 0; intento < 300; intento++) {
+      const ids = gente().map(p => p.id).sort(() => Math.random() - 0.5);
+      grupos = [];
+      while (ids.length) grupos.push(ids.splice(0, ids.length === 3 ? 3 : 2));
+      if (!grupos.some(g => g.some(x => g.some(y => x < y && previas.has(clave(x, y)))))) break;
+    }
+    previas.clear();
+    grupos.forEach(g => g.forEach(x => g.forEach(y => x < y && previas.add(clave(x, y)))));
+    j.parejas = grupos.map(ids => ({ ids, puntos: 0 }));
+  }
+  function roles() {
+    const n = j.parejas.length, p = j.parejas[j.turno % n], r = Math.floor(j.turno / n);
+    const dice = p.ids[r % p.ids.length], apuesta = p.ids[(r + 1) % p.ids.length];
+    const juez = n > 1 ? j.parejas[(j.turno + 1) % n].ids[0] : apuesta;
+    return { p, dice, apuesta, juez };
+  }
+  function turnoNuevo() {
+    if (!bolsa.length) bolsa = [...CAT];
+    j.cat = bolsa.splice(Math.random() * bolsa.length | 0, 1)[0];
+    Object.assign(j, { fase: "apuesta", apuesta: 0, van: 0 });
+  }
+  function cerrar() {
+    clearTimeout(tiempo);
+    const { p } = roles();
+    const puntos = j.van >= j.apuesta ? j.apuesta : j.van - j.apuesta;
+    p.puntos += puntos;
+    j.msg = `${de(p)}: apostó ${j.apuesta}, acertó ${j.van}. ${puntos > 0 ? "+" : ""}${puntos} puntos`;
+    j.fase = j.turno + 1 >= j.parejas.length * RONDAS ? "fin" : "ranking";
+  }
+  function vista(id) {
+    const v = { titulo: "", texto: "", botones: [], lista: [], resta: 0 };
+    const manda = id === 0;
+    if (j.fase === "espera") {
+      v.titulo = "Esperando jugadores (máx. 8)";
+      v.lista = gente().map(p => p.nombre);
+      if (manda && otros.size) v.botones = [["Armar parejas y empezar", "nuevo"]];
+      return v;
+    }
+    const r = roles();
+    if (j.fase === "apuesta") {
+      v.titulo = j.cat;
+      v.texto = `Juega ${de(r.p)}. ${nombre(r.apuesta)} apuesta cuántas dirá ${nombre(r.dice)}.`;
+      if (id === r.apuesta) v.botones = Array.from({ length: 12 }, (_, i) => [String(i + 1), i + 1]);
+      v.lista = j.parejas.map(de);
+    } else if (j.fase === "listo" || j.fase === "juego") {
+      v.titulo = j.cat;
+      v.texto = `${nombre(r.dice)} dice las palabras. Marca ${nombre(r.juez)}. Aciertos: ${j.van}`;
+      if (id === r.apuesta) v.texto += `. Tu apuesta: ${j.apuesta}`;
+      if (j.fase === "juego") v.resta = Math.max(1, j.fin - Date.now());
+      if (j.fase === "listo" && id === r.dice) v.botones = [["¡Empezar!", "ya"]];
+      if (j.fase === "juego" && id === r.juez) v.botones = [["✅ Acertó", "vale"], ["Restar una", "quita"], ["Terminar turno", "fin"]];
+    } else {
+      v.titulo = j.fase === "fin" ? "🏆 Resultado final" : "Ranking";
+      v.texto = j.msg;
+      v.lista = [...j.parejas].sort((x, y) => y.puntos - x.puntos).map((p, i) => `${i + 1}. ${de(p)}: ${p.puntos}`);
+      if (manda) v.botones = j.fase === "fin" ? [["Jugar de nuevo (parejas nuevas)", "nuevo"]] : [["Siguiente turno", "sigue"]];
+    }
+    if (manda && j.fase !== "ranking" && j.fase !== "fin") v.botones.push(["Saltar turno", "salta"]);
+    return v;
+  }
+  function actualizar() {
+    mostrar(codigo, vista(0));
+    for (const [c, p] of otros) c.send(vista(p.id));
+  }
+  function jugar(a, id) {
+    const manda = id === 0, r = j.parejas.length ? roles() : {};
+    if (manda && a === "nuevo" && otros.size && (j.fase === "espera" || j.fase === "fin")) {
+      barajar(); j.turno = 0; turnoNuevo();
+    } else if (manda && a === "sigue" && j.fase === "ranking") { j.turno++; turnoNuevo(); }
+    else if (manda && a === "salta" && ["apuesta", "listo", "juego"].includes(j.fase)) {
+      clearTimeout(tiempo);
+      j.msg = "Turno saltado";
+      j.fase = j.turno + 1 >= j.parejas.length * RONDAS ? "fin" : "ranking";
+    } else if (j.fase === "apuesta" && id === r.apuesta && a >= 1 && a <= 12) { j.apuesta = a; j.fase = "listo"; }
+    else if (j.fase === "listo" && id === r.dice && a === "ya") {
+      j.fase = "juego"; j.fin = Date.now() + SEG * 1000;
+      tiempo = setTimeout(() => { cerrar(); actualizar(); }, SEG * 1000);
+    } else if (j.fase === "juego" && id === r.juez) {
+      if (a === "vale") j.van++;
+      if (a === "quita" && j.van) j.van--;
+      if (a === "fin") cerrar();
+    }
+    actualizar();
+  }
+  enviar = a => jugar(a, 0);
+  peer.on("open", actualizar);
+  peer.on("connection", c => {
+    c.on("data", d => {
+      const p = otros.get(c);
+      if (d.accion !== undefined) { if (p) jugar(d.accion, p.id); return; }
+      if (otros.size >= 7) return c.send({ titulo: "Sala llena", texto: "Ya hay 8 jugadores.", botones: [], lista: [] });
+      otros.set(c, { id: nuevoId++, nombre: String(d.nombre).slice(0, 15) }); actualizar();
+    });
+    c.on("close", () => { otros.delete(c); actualizar(); });
+  });
+  peer.on("error", e => { aviso("Error: " + e.type + ". Recarga e intenta otra vez."); ocupado(false); });
+};
+
+$("unirse").onclick = () => {
+  const yo = datos(); if (!yo) return;
+  const codigo = $("entrada").value.trim().toUpperCase();
+  if (codigo.length !== 4) return aviso("El código tiene 4 letras.");
+  ocupado(true); aviso("Conectando...");
+  const peer = new Peer();
+  peer.on("open", () => {
+    const c = peer.connect(PREFIJO + codigo);
+    c.on("open", () => c.send({ nombre: yo }));
+    enviar = accion => c.send({ accion });
+    c.on("data", v => mostrar(codigo, v));
+    c.on("close", () => aviso("Se cerró la sala. Recarga la página."));
+  });
+  peer.on("error", e => {
+    aviso(e.type === "peer-unavailable" ? "No existe esa sala. Revisa el código y recarga." : "Error: " + e.type + ". Recarga la página.");
+    ocupado(false); peer.destroy();
+  });
+};
+
+$("copiar").onclick = () => {
+  const link = location.origin + location.pathname + "?sala=" + $("codigo").textContent;
+  navigator.clipboard.writeText(link).then(() => aviso("Link copiado"), () => aviso(link));
+};
+</script>
