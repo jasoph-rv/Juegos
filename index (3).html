@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Juegos de la familia</title>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;background:#12355b;color:#fff;padding:20px;max-width:440px;margin:auto;text-align:center}
+input,button,.juego{box-sizing:border-box;width:100%;font-size:1.15rem;padding:14px;margin:6px 0;border-radius:12px;border:0}
+button,.juego{display:block;background:#ffc83d;color:#12355b;font-weight:700;text-decoration:none}
+li{list-style:none;background:#fff2;border-radius:8px;padding:8px;margin:4px 0}
+ul{padding:0}#codigo{font-size:3rem;letter-spacing:.2em;margin:8px}
+</style>
+<h1>Juegos de la familia 🎄</h1>
+<div id="lista"></div>
+<script>
+// Para añadir un juego, copia una línea y cambia el nombre y el archivo
+const juegos = [
+  { nombre: "La subasta", archivo: "subasta.html" },
+];
+for (const j of juegos) {
+  const a = document.createElement("a");
+  a.className = "juego"; a.href = j.archivo; a.textContent = j.nombre;
+  document.getElementById("lista").appendChild(a);
+}
+</script>
